@@ -1,0 +1,429 @@
+// Masjid SaaS Database Schema
+// Multi-tenant system for managing Mahalla family data
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== AUTHENTICATION ====================
+
+model User {
+  id            String    @id @default(cuid())
+  username      String?   @unique  // Username for login
+  email         String?   @unique
+  phone         String?   @unique
+  emailVerified DateTime?
+  phoneVerified DateTime?
+  password      String?
+  name          String?
+  image         String?
+  role          UserRole  @default(MASJID_ADMIN)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  masjid        Masjid?   @relation(fields: [masjidId], references: [id])
+  masjidId      String?
+  accounts      Account[]
+  sessions      Session[]
+
+  @@index([username])
+  @@index([email])
+  @@index([phone])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  type       TokenType @default(EMAIL)
+
+  @@unique([identifier, token])
+}
+
+model OTPVerification {
+  id        String   @id @default(cuid())
+  phone     String
+  otp       String
+  expires   DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
+
+// ==================== MASJID (TENANT) ====================
+
+model Masjid {
+  id            String   @id @default(cuid())
+  name          String
+  registrationNo String?  @unique
+  address       String?
+  city          String?
+  district      String?
+  division      String?  // DS Division (Divisional Secretariat)
+  province      String?
+  postalCode    String?
+  phone         String?
+  email         String?
+  website       String?
+
+  // Mahalla boundaries/area description
+  mahallaArea   String?  @db.Text
+
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  users         User[]
+  families      Family[]
+
+  @@index([name])
+  @@index([district])
+  @@index([division])
+}
+
+// ==================== FAMILY DATA ====================
+
+model Family {
+  id              String   @id @default(cuid())
+  familyCode      String?  // Optional internal reference code
+
+  // Head of Family Info
+  headName        String
+  headNIC         String   @unique // PRIMARY KEY - National Identity Card (prevents duplicates)
+  headPhone       String?
+  headEmail       String?
+
+  // Address
+  addressLine1    String
+  addressLine2    String?
+  city            String?
+  postalCode      String?
+  gpsCoordinates  String?  // For mapping
+
+  // Economic Status
+  monthlyIncome   Decimal?  @db.Decimal(12, 2)
+  incomeSource    String?
+  employmentStatus EmploymentStatus?
+  housingStatus   HousingStatus?
+
+  // Zakat Eligibility
+  isZakatEligible Boolean  @default(false)
+  zakatCategory   ZakatCategory?
+  zakatNotes      String?  @db.Text
+
+  // Special Categories
+  hasDisabledMembers Boolean @default(false)
+  hasOrphans         Boolean @default(false)
+  hasWidows          Boolean @default(false)
+  hasElderly         Boolean @default(false)
+  hasChronicIllness Boolean @default(false)
+
+  // Verification
+  isVerified      Boolean  @default(false)
+  verifiedAt      DateTime?
+  verifiedBy      String?
+
+  // Status
+  isActive        Boolean  @default(true)
+  notes           String?  @db.Text
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  masjid          Masjid   @relation(fields: [masjidId], references: [id])
+  masjidId        String
+  members         FamilyMember[]
+  supportRecords  SupportRecord[]
+
+  @@index([headNIC])
+  @@index([masjidId])
+  @@index([isZakatEligible])
+  @@index([hasOrphans])
+  @@index([hasDisabledMembers])
+}
+
+model FamilyMember {
+  id              String   @id @default(cuid())
+
+  // Personal Info
+  fullName        String
+  nic             String?  @unique // If adult, must be unique across system
+  dateOfBirth     DateTime?
+  age             Int?
+  gender          Gender
+  relationship    Relationship
+
+  // Contact
+  phone           String?
+  email           String?
+
+  // Status
+  maritalStatus   MaritalStatus?
+  isOrphan        Boolean  @default(false)
+  isDisabled      Boolean  @default(false)
+  disabilityType  String?
+  isWidow         Boolean  @default(false)
+  isElderly       Boolean  @default(false)
+
+  // Education
+  educationLevel  EducationLevel?
+  currentlyStudying Boolean @default(false)
+  schoolName      String?
+
+  // Employment
+  isEmployed      Boolean  @default(false)
+  occupation      String?
+  monthlyIncome   Decimal? @db.Decimal(12, 2)
+
+  // Health
+  hasChronicIllness Boolean @default(false)
+  healthConditions  String? @db.Text
+
+  // Additional
+  specialNeeds    String?  @db.Text
+  notes           String?  @db.Text
+
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  family          Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  familyId        String
+
+  @@index([nic])
+  @@index([familyId])
+  @@index([isOrphan])
+  @@index([isDisabled])
+}
+
+// ==================== SUPPORT TRACKING ====================
+
+model SupportRecord {
+  id              String   @id @default(cuid())
+
+  supportType     SupportType
+  amount          Decimal? @db.Decimal(12, 2)
+  description     String?  @db.Text
+
+  // Provider info
+  providedBy      String?  // Organization/Individual name
+  providerType    ProviderType?
+
+  // Dates
+  supportDate     DateTime
+  startDate       DateTime?
+  endDate         DateTime?
+  isRecurring     Boolean  @default(false)
+
+  // Status
+  status          SupportStatus @default(PENDING)
+  notes           String?  @db.Text
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  family          Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  familyId        String
+
+  @@index([familyId])
+  @@index([supportType])
+  @@index([supportDate])
+}
+
+// ==================== DUPLICATE TRACKING ====================
+
+model DuplicateAlert {
+  id              String   @id @default(cuid())
+
+  nic             String
+  existingMasjidId String
+  attemptedMasjidId String
+
+  existingFamilyHead String
+  attemptedFamilyHead String
+
+  status          DuplicateStatus @default(PENDING)
+  resolution      String?  @db.Text
+  resolvedBy      String?
+  resolvedAt      DateTime?
+
+  createdAt       DateTime @default(now())
+
+  @@index([nic])
+  @@index([status])
+}
+
+// ==================== ENUMS ====================
+
+enum UserRole {
+  SUPER_ADMIN    // GERSL full access
+  GERSL_VIEWER   // GERSL read-only access
+  MASJID_ADMIN   // Masjid administrator
+  MASJID_EDITOR  // Can edit family data
+  MASJID_VIEWER  // Read-only access to masjid data
+}
+
+enum TokenType {
+  EMAIL
+  PHONE
+  PASSWORD_RESET
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum Relationship {
+  HEAD
+  SPOUSE
+  SON
+  DAUGHTER
+  FATHER
+  MOTHER
+  BROTHER
+  SISTER
+  GRANDFATHER
+  GRANDMOTHER
+  GRANDSON
+  GRANDDAUGHTER
+  UNCLE
+  AUNT
+  NEPHEW
+  NIECE
+  COUSIN
+  OTHER
+}
+
+enum MaritalStatus {
+  SINGLE
+  MARRIED
+  DIVORCED
+  WIDOWED
+  SEPARATED
+}
+
+enum EducationLevel {
+  NO_FORMAL_EDUCATION
+  PRIMARY
+  SECONDARY
+  OL_COMPLETED
+  AL_COMPLETED
+  DIPLOMA
+  BACHELOR
+  MASTER
+  DOCTORATE
+  VOCATIONAL
+  ISLAMIC_EDUCATION
+}
+
+enum EmploymentStatus {
+  EMPLOYED_FULL_TIME
+  EMPLOYED_PART_TIME
+  SELF_EMPLOYED
+  UNEMPLOYED
+  RETIRED
+  STUDENT
+  HOMEMAKER
+  UNABLE_TO_WORK
+}
+
+enum HousingStatus {
+  OWNED
+  RENTED
+  FAMILY_OWNED
+  GOVERNMENT_HOUSING
+  TEMPORARY
+  HOMELESS
+}
+
+enum ZakatCategory {
+  FAQIR           // Poor - has nothing
+  MISKIN          // Needy - has some but not enough
+  AMIL            // Zakat collector
+  MUALLAF         // New convert
+  RIQAB           // Freeing captives
+  GHARIMIN        // In debt
+  FI_SABILILLAH   // In cause of Allah
+  IBN_SABIL       // Stranded traveler
+}
+
+enum SupportType {
+  ZAKAT
+  SADAQAH
+  FITRAH
+  QURBANI
+  EDUCATION_SUPPORT
+  MEDICAL_SUPPORT
+  HOUSING_SUPPORT
+  FOOD_SUPPORT
+  CLOTHING_SUPPORT
+  EMERGENCY_RELIEF
+  MONTHLY_ALLOWANCE
+  ONE_TIME_ASSISTANCE
+  LIVELIHOOD_SUPPORT
+  OTHER
+}
+
+enum ProviderType {
+  MASJID
+  GERSL
+  INDIVIDUAL
+  NGO
+  GOVERNMENT
+  OTHER
+}
+
+enum SupportStatus {
+  PENDING
+  APPROVED
+  DISBURSED
+  COMPLETED
+  CANCELLED
+}
+
+enum DuplicateStatus {
+  PENDING
+  RESOLVED_MERGED
+  RESOLVED_KEPT_SEPARATE
+  RESOLVED_REMOVED
+  FALSE_POSITIVE
+}
